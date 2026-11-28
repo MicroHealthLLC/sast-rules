@@ -50,6 +50,14 @@ skipped and why, and every push or PR made (branch and commit).
   this itself; a push it makes is not re-run, main's CI validates it), so `main` never has
   commits `integration` lacks. Check with
   `git log --oneline origin/integration..origin/main` (must be empty).
+- Every other MicroHealth repository promotes the same way through the
+  reusable `.github/workflows/promote-main.yml` (owner's decision 2026-11-28:
+  integration, then main when it works, with no person): it picks the newest
+  `integration` commit on which every workflow the caller names succeeded,
+  refuses while any code-scanning alert is open, and runs
+  `scripts/promote_main.sh` with that repository's own `PROMOTE_DEPLOY_KEY`
+  (one write deploy key per repository, the only bypass of its `main` ruleset
+  besides admins). Change the script and the workflow together.
 - Resolve conflicts on the side branch by merging `origin/integration` into
   it, never by editing on GitHub and never by force-pushing `integration` or
   `main` (both refuse it).

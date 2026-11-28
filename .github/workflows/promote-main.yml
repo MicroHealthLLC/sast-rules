@@ -1,0 +1,208 @@
+# ==============================================================================
+# Promote integration → main (reusable)
+# ==============================================================================
+#
+# The one way a MicroHealth repository's `main` follows `integration` without a
+# person (owner's decision 2026-11-28: "go to integration, then if it works go
+# to main, … without me"). It generalises what sast-rules' and fips-container's
+# own `promote-main` jobs already did (sast-rules AI_RULES §1) and runs the same
+# script, scripts/promote_main.sh, at the commit of this workflow.
+#
+# WHAT IT PROMOTES: the newest commit on the caller's `integration` on which
+# EVERY workflow named in `required-workflows` has a latest run that concluded
+# `success`. Commits with none of those runs (`[skip ci]`, docs-only path
+# filters) are skipped over; a commit with one of them failed, cancelled or
+# still running is not promoted — an older fully green commit may be.
+#
+# WHAT STOPS IT:
+#   - any OPEN code-scanning alert on integration (all severities: owner's
+#     "fix it including security findings"); a repository without GitHub code
+#     scanning is told so and relies on its own security workflow, which must
+#     then be in `required-workflows`;
+#   - main having commits integration lacks (promote_main.sh refuses, says so);
+#   - no PROMOTE_DEPLOY_KEY (main is protected; the key is the ruleset's one
+#     bypass besides admins).
+#
+# HOW A REPOSITORY USES IT (.github/workflows/promote-main.yml):
+#
+#   on:
+#     workflow_run:
+#       workflows: [Tests, Security scan]          # the same names as below
+#       types: [completed]
+#       branches: [integration]
+#     schedule: [{cron: "23 * * * *"}]             # catches a missed event
+#     workflow_dispatch:
+#   permissions: {}
+#   jobs:
+#     promote:
+#       uses: MicroHealthLLC/sast-rules/.github/workflows/promote-main.yml@main
+#       permissions: {contents: read, actions: read, checks: read, security-events: read, id-token: write}
+#       with:
+#         required-workflows: |
+#           Tests
+#           Security scan
+#       secrets:
+#         PROMOTE_DEPLOY_KEY: ${{ secrets.PROMOTE_DEPLOY_KEY }}
+#
+# Called @main on purpose, like security-scan.yml: main IS sast-rules' release
+# branch.
+# ==============================================================================
+
+name: Promote integration to main
+
+on:
+  workflow_call:
+    inputs:
+      required-workflows:
+        description: "Workflow names (one per line) that must all have succeeded on the commit."
+        type: string
+        required: true
+      integration-branch:
+        type: string
+        default: integration
+      main-branch:
+        type: string
+        default: main
+      lookback:
+        description: "How many integration commits to search for a fully green one."
+        type: number
+        default: 30
+    secrets:
+      PROMOTE_DEPLOY_KEY:
+        required: true
+
+permissions: {}
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One promotion per repository at a time; never cancel one half-way.
+    concurrency:
+      group: promote-main-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      security-events: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      INTEGRATION: ${{ inputs.integration-branch }}
+      MAIN: ${{ inputs.main-branch }}
+      REQUIRED: ${{ inputs.required-workflows }}
+      LOOKBACK: ${{ inputs.lookback }}
+      HAVE_KEY: ${{ secrets.PROMOTE_DEPLOY_KEY != '' }}
+    steps:
+      - name: Require the promotion deploy key
+        run: |
+          if [ "$HAVE_KEY" != true ]; then
+            echo "::error::PROMOTE_DEPLOY_KEY is not set; main is protected, so nothing can be promoted"
+            exit 1
+          fi
+
+      - name: Which sast-rules commit is running
+        id: self
+        run: |
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::The calling job must grant 'id-token: write'."
+            exit 1
+          fi
+          token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sast-rules" | jq -r .value)"
+          payload="$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')"
+          while [ $(( ${#payload} % 4 )) -ne 0 ]; do payload="$payload="; done
+          claims="$(printf '%s' "$payload" | base64 -d)"
+          sha="$(printf '%s' "$claims" | jq -r .job_workflow_sha)"
+          ref="$(printf '%s' "$claims" | jq -r .job_workflow_ref)"
+          case "$sha" in (*[!0-9a-f]*|"") echo "::error::No job_workflow_sha in the OIDC token"; exit 1;; esac
+          echo "repo=${ref%%/.github/workflows/*}" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Find the newest fully green integration commit
+        id: pick
+        run: |
+          set -euo pipefail
+          mapfile -t req < <(printf '%s\n' "$REQUIRED" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$')
+          if [ "${#req[@]}" -eq 0 ]; then echo "::error::required-workflows is empty"; exit 1; fi
+          shas="$(gh api "repos/$REPO/commits?sha=$INTEGRATION&per_page=$LOOKBACK" --jq '.[].sha')"
+          pick=""
+          for sha in $shas; do
+            runs="$(gh api "repos/$REPO/actions/runs?head_sha=$sha&per_page=100" \
+              --jq '[.workflow_runs[] | {name, status, conclusion, run_attempt, created_at}]')"
+            seen=0; ok=1; why=""
+            for w in "${req[@]}"; do
+              # The newest run of that workflow on this commit decides.
+              r="$(jq -c --arg w "$w" '[.[] | select(.name == $w)] | sort_by(.created_at) | last' <<<"$runs")"
+              if [ "$r" = "null" ]; then continue; fi
+              seen=$((seen + 1))
+              st="$(jq -r .status <<<"$r")"; co="$(jq -r .conclusion <<<"$r")"
+              if [ "$st" != completed ] || [ "$co" != success ]; then ok=0; why="$why $w=$st/$co"; fi
+            done
+            if [ "$seen" -eq 0 ]; then echo "${sha:0:8}: none of the required workflows ran here; looking further back"; continue; fi
+            if [ "$seen" -lt "${#req[@]}" ]; then ok=0; why="$why (only $seen of ${#req[@]} required workflows ran)"; fi
+            if [ "$ok" = 1 ]; then pick="$sha"; echo "${sha:0:8}: every required workflow succeeded"; break; fi
+            echo "${sha:0:8}: not green:$why"
+          done
+          if [ -z "$pick" ]; then
+            echo "No fully green commit in the last $LOOKBACK integration commits: nothing to promote."
+            echo "sha=" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$pick" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: No open code-scanning alerts on integration
+        if: steps.pick.outputs.sha != ''
+        run: |
+          set -uo pipefail
+          out="$(gh api "repos/$REPO/code-scanning/alerts?state=open&ref=refs/heads/$INTEGRATION&per_page=100" 2>&1)"; rc=$?
+          if [ $rc -ne 0 ]; then
+            if grep -q -E 'not enabled|must be enabled|no analysis found' <<<"$out"; then
+              echo "::notice::GitHub code scanning is not enabled here; the repository's own security workflow (a required workflow) is the gate."
+              exit 0
+            fi
+            echo "::error::Could not read code-scanning alerts: $out"; exit 1
+          fi
+          n="$(jq length <<<"$out")"
+          if [ "$n" -gt 0 ]; then
+            echo "::error::$n open code-scanning alert(s) on $INTEGRATION; fix them before main moves:"
+            jq -r '.[] | "  #\(.number) \(.rule.id) \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line)"' <<<"$out" | head -20
+            exit 1
+          fi
+          echo "0 open code-scanning alerts on $INTEGRATION"
+
+      - name: Checkout the repository (deploy key)
+        if: steps.pick.outputs.sha != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          ref: ${{ steps.pick.outputs.sha }}
+          fetch-depth: 0
+          ssh-key: ${{ secrets.PROMOTE_DEPLOY_KEY }}
+          persist-credentials: true
+
+      - name: Checkout sast-rules (the commit this workflow runs at)
+        if: steps.pick.outputs.sha != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          repository: ${{ steps.self.outputs.repo }}
+          ref: ${{ steps.self.outputs.sha }}
+          path: .sast-rules
+          persist-credentials: false
+
+      - name: Merge into main and push
+        if: steps.pick.outputs.sha != ''
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+          PROMOTE_NOTE: "Every required workflow passed on this commit: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # promote_main.sh hard-codes main/integration; other names are mapped by remote refs.
+          if [ "$MAIN" != main ] || [ "$INTEGRATION" != integration ]; then
+            echo "::error::promote_main.sh supports the branch names main and integration only"; exit 1
+          fi
+          rm -rf .sast-rules/.git
+          bash .sast-rules/scripts/promote_main.sh "$SHA" origin

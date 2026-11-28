@@ -242,6 +242,12 @@ with its reason, and a rule it narrows carries `refined`, with its reason.
    (`scripts/bump_consumers.sh`, [`consumers.yaml`](consumers.yaml)); one on
    `@main` has no pin and is skipped.
 
+   Other MicroHealth repositories get the same promotion from the reusable
+   `.github/workflows/promote-main.yml`: their caller names the workflows that
+   must have passed, and it promotes the newest fully green `integration`
+   commit (never while a code-scanning alert is open) with that repository's
+   own `PROMOTE_DEPLOY_KEY`.
+
 ## Repository security
 
 This repository is public and its workflows hold credentials, so it is locked
