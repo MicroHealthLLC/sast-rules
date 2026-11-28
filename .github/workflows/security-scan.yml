@@ -193,8 +193,10 @@ jobs:
           payload="$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')"
           while [ $(( ${#payload} % 4 )) -ne 0 ]; do payload="$payload="; done
           claims="$(printf '%s' "$payload" | base64 -d)"
-          sha="$(printf '%s' "$claims" | jq -r .job_workflow_sha)"
+          sha="$(printf '%s' "$claims" | jq -r '.job_workflow_sha // empty')"
           ref="$(printf '%s' "$claims" | jq -r .job_workflow_ref)"
+          # Tueri Code's token has no job_workflow_sha; its job_workflow_ref ends in @<commit>.
+          [ -n "$sha" ] || sha="${ref##*@}"
           case "$sha" in (*[!0-9a-f]*|"") echo "::error::No job_workflow_sha in the OIDC token"; exit 1;; esac
           echo "repo=${ref%%/.github/workflows/*}" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
