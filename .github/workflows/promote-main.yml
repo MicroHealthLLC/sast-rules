@@ -71,7 +71,8 @@ on:
       PROMOTE_DEPLOY_KEY:
         required: true
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   promote:
