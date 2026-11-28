@@ -201,9 +201,8 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # promote_main.sh hard-codes main/integration; other names are mapped by remote refs.
-          if [ "$MAIN" != main ] || [ "$INTEGRATION" != integration ]; then
-            echo "::error::promote_main.sh supports the branch names main and integration only"; exit 1
+          if [ "$MAIN" != main ]; then
+            echo "::error::promote_main.sh promotes to a branch named main only"; exit 1
           fi
           rm -rf .sast-rules/.git
-          bash .sast-rules/scripts/promote_main.sh "$SHA" origin
+          INTEGRATION_BRANCH="$INTEGRATION" bash .sast-rules/scripts/promote_main.sh "$SHA" origin

@@ -14,15 +14,17 @@
 set -euo pipefail
 sha="$(git rev-parse --verify "${1:?validated commit}^{commit}")"
 remote="${2:-origin}"
+# The working branch's name (e-aar and simplr-ehr call it Integration).
+ib="${INTEGRATION_BRANCH:-integration}"
 short="${sha:0:8}"
 
 git fetch -q --no-tags "$remote" \
   "+refs/heads/main:refs/remotes/$remote/main" \
-  "+refs/heads/integration:refs/remotes/$remote/integration"
+  "+refs/heads/$ib:refs/remotes/$remote/$ib"
 main="$(git rev-parse "$remote/main")"
 
-if ! git merge-base --is-ancestor "$sha" "$remote/integration"; then
-  echo "::error::promote_main: $short is not on integration; not promoted"
+if ! git merge-base --is-ancestor "$sha" "$remote/$ib"; then
+  echo "::error::promote_main: $short is not on $ib; not promoted"
   exit 1
 fi
 if git merge-base --is-ancestor "$sha" "$main"; then
@@ -56,8 +58,8 @@ echo "promote_main: main is now ${merge:0:8} (merge of $short)"
 
 # integration may have moved since this run started; then the next promotion
 # brings main's merge in (its merge commit descends from both).
-if git push -q "$remote" "$merge:refs/heads/integration"; then
-  echo "promote_main: integration fast-forwarded to ${merge:0:8}"
+if git push -q "$remote" "$merge:refs/heads/$ib"; then
+  echo "promote_main: $ib fast-forwarded to ${merge:0:8}"
 else
-  echo "::warning::promote_main: integration moved on; it is not fast-forwarded to ${merge:0:8} this time"
+  echo "::warning::promote_main: $ib moved on (or refuses the key); it is not fast-forwarded to ${merge:0:8} this time"
 fi
