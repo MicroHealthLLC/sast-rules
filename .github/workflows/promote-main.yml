@@ -9,10 +9,12 @@
 # script, scripts/promote_main.sh, at the commit of this workflow.
 #
 # WHAT IT PROMOTES: the newest commit on the caller's `integration` on which
-# EVERY workflow named in `required-workflows` has a latest run that concluded
-# `success`. Commits with none of those runs (`[skip ci]`, docs-only path
-# filters) are skipped over; a commit with one of them failed, cancelled or
-# still running is not promoted — an older fully green commit may be.
+# EVERY workflow named in `required-workflows` that ran on it has a latest run
+# that concluded `success`. Commits with none of those runs (`[skip ci]`) are
+# skipped over; a required workflow a path filter left out counts only once
+# the commit is 30 minutes old (so a late-starting run is not missed); a
+# commit with one of them failed, cancelled or still running is not
+# promoted — an older fully green commit may be.
 #
 # WHAT STOPS IT:
 #   - any OPEN code-scanning alert on integration (all severities: owner's
@@ -95,6 +97,7 @@ jobs:
       MAIN: ${{ inputs.main-branch }}
       REQUIRED: ${{ inputs.required-workflows }}
       LOOKBACK: ${{ inputs.lookback }}
+      SETTLE: 1800
       HAVE_KEY: ${{ secrets.PROMOTE_DEPLOY_KEY != '' }}
     steps:
       - name: Require the promotion deploy key
@@ -143,7 +146,13 @@ jobs:
               if [ "$st" != completed ] || [ "$co" != success ]; then ok=0; why="$why $w=$st/$co"; fi
             done
             if [ "$seen" -eq 0 ]; then echo "${sha:0:8}: none of the required workflows ran here; looking further back"; continue; fi
-            if [ "$seen" -lt "${#req[@]}" ]; then ok=0; why="$why (only $seen of ${#req[@]} required workflows ran)"; fi
+            if [ "$seen" -lt "${#req[@]}" ]; then
+              # A path filter can leave a required workflow out of a commit.
+              # Accept that only once the commit is old enough that a missing
+              # run is not merely late to start.
+              age=$(( $(date +%s) - $(date -d "$(gh api "repos/$REPO/commits/$sha" --jq .commit.committer.date)" +%s) ))
+              if [ "$age" -lt "$SETTLE" ]; then ok=0; why="$why (only $seen of ${#req[@]} ran; waiting $((SETTLE/60)) min for the rest to start)"; fi
+            fi
             if [ "$ok" = 1 ]; then pick="$sha"; echo "${sha:0:8}: every required workflow succeeded"; break; fi
             echo "${sha:0:8}: not green:$why"
           done
