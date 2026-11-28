@@ -58,6 +58,15 @@ skipped and why, and every push or PR made (branch and commit).
   `scripts/promote_main.sh` with that repository's own `PROMOTE_DEPLOY_KEY`
   (one write deploy key per repository, the only bypass of its `main` ruleset
   besides admins). Change the script and the workflow together.
+- Release workflows in app repositories commit GitOps bumps straight to the
+  dsc repositories' `main`, so `main` can have changes `integration` lacks.
+  `promote_main.sh` then never promotes: it merges `main` into the tip of
+  `integration` and, only if that merge is clean, pushes it to `integration`
+  with the same deploy key and exits 0; the back-merge is promoted by a later
+  run, once CI passed on it, so `main`'s tree is still always one
+  `integration` held and CI validated. A conflicting back-merge fails the run
+  ("merge main into integration first") and a person resolves it. The deploy
+  key must therefore be allowed to push to `integration` too.
 - Resolve conflicts on the side branch by merging `origin/integration` into
   it, never by editing on GitHub and never by force-pushing `integration` or
   `main` (both refuse it).

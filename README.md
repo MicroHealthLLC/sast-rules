@@ -246,7 +246,11 @@ with its reason, and a rule it narrows carries `refined`, with its reason.
    `.github/workflows/promote-main.yml`: their caller names the workflows that
    must have passed, and it promotes the newest fully green `integration`
    commit (never while a code-scanning alert is open) with that repository's
-   own `PROMOTE_DEPLOY_KEY`.
+   own `PROMOTE_DEPLOY_KEY`. When `main` has changes `integration` lacks (a
+   release workflow's GitOps bump committed straight to `main`), it promotes
+   nothing that run: it merges `main` into `integration` if that merge is
+   clean, pushes it with the same key, and promotes it on a later run once CI
+   passed on it; a conflicting merge fails the run for a person to resolve.
 
 ## Repository security
 
