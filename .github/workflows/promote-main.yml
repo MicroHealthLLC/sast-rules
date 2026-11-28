@@ -21,7 +21,14 @@
 #     "fix it including security findings"); a repository without GitHub code
 #     scanning is told so and relies on its own security workflow, which must
 #     then be in `required-workflows`;
-#   - main having commits integration lacks (promote_main.sh refuses, says so);
+#   - main having changes integration lacks (a release workflow's GitOps bump
+#     committed straight to main): promote_main.sh does not promote then. If
+#     main merges cleanly into integration, it pushes that back-merge to
+#     integration with the same key and exits 0 ("back-merged main into
+#     integration; it promotes once CI passes on <sha>"); the push runs the
+#     required workflows and their workflow_run event promotes it. If the
+#     back-merge conflicts, it fails: a person merges main into integration;
+#   - integration refusing the deploy key (the back-merge push fails);
 #   - no PROMOTE_DEPLOY_KEY (main is protected; the key is the ruleset's one
 #     bypass besides admins).
 #
