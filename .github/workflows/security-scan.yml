@@ -215,12 +215,20 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Checkout sast-rules (the commit this workflow runs at)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
-        with:
-          repository: ${{ steps.self.outputs.repo }}
-          ref: ${{ steps.self.outputs.sha }}
-          path: .sast-rules
-          persist-credentials: false
+        # Fetched by commit from GitHub, sast-rules' public home, not with
+        # actions/checkout: on Tueri Code that resolves the repository on Code's
+        # own server, which runs this workflow from its mirror of GitHub but holds
+        # no sast-rules repository ("Repository not found"), with Code's token.
+        env:
+          SAST_RULES_REPO: ${{ steps.self.outputs.repo }}
+          SAST_RULES_SHA: ${{ steps.self.outputs.sha }}
+        run: |
+          set -euo pipefail
+          rm -rf .sast-rules
+          git init -q .sast-rules
+          git -C .sast-rules fetch -q --depth 1 --no-tags "https://github.com/${SAST_RULES_REPO}.git" "$SAST_RULES_SHA"
+          git -C .sast-rules -c advice.detachedHead=false checkout -q FETCH_HEAD
+          test "$(git -C .sast-rules rev-parse HEAD)" = "$SAST_RULES_SHA"
 
       - name: Which commit was scanned
         id: dest
