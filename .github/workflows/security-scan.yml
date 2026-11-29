@@ -111,9 +111,13 @@ on:
         description: "Runner for ZAP (a self-hosted runner for an internal target)"
         type: string
         default: ubuntu-latest
+      aws_role:
+        description: "OIDC role ARN that pulls the FIPS images from ECR (not a secret). Takes precedence over the AWS_ROLE secret; one of the two is needed"
+        type: string
+        default: ""
     secrets:
       AWS_ROLE:
-        required: true
+        required: false
     outputs:
       report:
         description: "Path of the combined report inside the `security-report` artifact"
@@ -135,6 +139,7 @@ jobs:
       ref: ${{ inputs.ref }}
       baseline_ref: ${{ inputs.baseline_ref }}
       timeout_minutes: ${{ inputs.sast_timeout_minutes }}
+      aws_role: ${{ inputs.aws_role }}
     secrets:
       AWS_ROLE: ${{ secrets.AWS_ROLE }}
 
@@ -150,6 +155,7 @@ jobs:
       images: ${{ inputs.images }}
       image_registries: ${{ inputs.image_registries }}
       runs_on: ${{ inputs.trivy_runs_on }}
+      aws_role: ${{ inputs.aws_role }}
     secrets:
       AWS_ROLE: ${{ secrets.AWS_ROLE }}
 
@@ -166,6 +172,7 @@ jobs:
       aws_region: ${{ inputs.aws_region }}
       ref: ${{ inputs.ref }}
       runs_on: ${{ inputs.zap_runs_on }}
+      aws_role: ${{ inputs.aws_role }}
     secrets:
       AWS_ROLE: ${{ secrets.AWS_ROLE }}
 
@@ -231,7 +238,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # aws-actions/configure-aws-credentials v6.3.0
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE }}
+          role-to-assume: ${{ inputs.aws_role || secrets.AWS_ROLE }}
           role-session-name: GitHubActionsSecurityReport
           aws-region: ${{ env.AWS_REGION }}
 

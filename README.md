@@ -91,7 +91,11 @@ jobs:
 | `zap_scan` | `baseline` | `baseline` (passive) or `full` / `api` (active attack: needs the `dast-active` environment's approval and `zap_confirm` equal to the target) |
 | `zap_runs_on` | `ubuntu-latest` | A self-hosted runner, for a target inside a private network |
 
-`AWS_ROLE` (secret): OIDC role that pulls MicroHealth's FIPS images from ECR.
+`aws_role` (input) or `AWS_ROLE` (secret): the OIDC role ARN that pulls
+MicroHealth's FIPS images from ECR; the input wins when both are set. The ARN
+is not a secret, so a caller that runs on more than one forge passes it as
+`aws_role`: Tueri Code maps a called workflow's secrets only by name
+(`${{ secrets.NAME }}`), never a literal value.
 The calling job needs the four permissions above.
 
 **Where reports go.** Run artifacts, and SARIF in GitHub code scanning.

@@ -63,10 +63,14 @@ on:
         description: "Report only findings introduced since this ref (a pull request's base)"
         type: string
         default: ""
+      aws_role:
+        description: "OIDC role ARN that pulls the FIPS images from ECR (not a secret). Takes precedence over the AWS_ROLE secret; one of the two is needed"
+        type: string
+        default: ""
     secrets:
       AWS_ROLE:
         description: "OIDC role: pulls the FIPS image from ECR"
-        required: true
+        required: false
     outputs:
       findings:
         description: "Findings reported (inline suppressions excluded)"
@@ -156,7 +160,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # aws-actions/configure-aws-credentials v6.3.0
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE }}
+          role-to-assume: ${{ inputs.aws_role || secrets.AWS_ROLE }}
           role-session-name: GitHubActionsSast
           aws-region: ${{ env.AWS_REGION }}
 
