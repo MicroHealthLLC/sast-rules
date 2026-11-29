@@ -145,7 +145,12 @@ PR until it is green. Never report "done" on an unverified push.
   turn on "Allow GitHub Actions to create and approve pull requests" to get
   around that: it would also let Actions approve PRs. It pushes with an Actions token, which GitHub never lets
   change `.github/workflows/`: anything a bot moves (FIPS image pins:
-  `fips-images.json`) lives outside the workflow files, never inside them. `release.yml` tags `vYYYY.M.N` on `main`.
+  `fips-images.json`) lives outside the workflow files, never inside them. `release.yml` tags `vYYYY.M.N` on `main` at most once a
+  day (daily schedule or by hand, only when `scripts/release_due.sh` finds a
+  change to what a scan runs since the last tag); it moves pinned consumers'
+  pins with one direct commit to their integration branch
+  (`scripts/bump_consumers.sh`), never a pull request per release. Never put a
+  `push` trigger back on it: every promotion would be a release again.
 - **No release ever ships a stale MicroHealth FIPS image** (owner's order,
   2026-10-22). `fips-base-images.yml` alone moves the pins
   (`scripts/fips_bump.py`: the newest `dev-<YYYYMMDDHHMM>-<sha8>` image by push

@@ -1,22 +1,16 @@
 name: Release
-# Every push to main that changes what a scan runs (a bundle, the engine pin,
-# a FIPS image pin or the shared workflow) becomes a release `vYYYY.MM.N`, with the bundles,
-# SHA256SUMS and NOTICE attached. Consumers call the scan `@main`, so their
-# next run takes it; a consumer that still pins a commit gets a pull request
-# (consumers.yaml) moving its pin.
+# Once a day (and by hand), `main` becomes a release `vYYYY.M.N` with the
+# bundles, SHA256SUMS and NOTICE attached, but only when it changed what a
+# scan runs (a bundle, the engine pin, a FIPS image pin, the scan workflows or
+# the scripts they call) since the newest tag (scripts/release_due.sh).
+# promote-main moves `main` many times a day; tagging every move gave each
+# pinned consumer six bump commits a day, so the owner capped it at one
+# (2026-11-29). Consumers call the scan `@main`, so their next run takes every
+# change anyway; a consumer that pins a commit (consumers.yaml) gets ONE commit
+# on its integration branch moving the pin (scripts/bump_consumers.sh).
 on:
-  push:
-    branches: [main]
-    paths:
-      - "dist/**"
-      - "engine.json"
-      - "fips-images.json"
-      - ".github/workflows/opengrep.yml"
-      - ".github/workflows/trivy.yml"
-      - ".github/workflows/zap.yml"
-      - ".github/workflows/security-scan.yml"
-      - "scripts/**"
-      - "local/**"
+  schedule:
+    - cron: "0 14 * * *" # after upstream.yml (12:00) and the morning promotions
   workflow_dispatch:
 
 permissions:
@@ -27,10 +21,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  due:
+    name: Main changed what a scan runs since the last tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+      sha: ${{ steps.due.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: due
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          scripts/release_due.sh HEAD | tee -a "$GITHUB_OUTPUT"
+
   # No release carries a stale MicroHealth FIPS image (owner's order,
   # 2026-10-22): the pins in fips-images.json must be the newest before a tag.
   fips-fresh:
     name: FIPS image pins are the newest
+    needs: due
+    if: needs.due.outputs.due == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,6 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
         with:
+          ref: ${{ needs.due.outputs.sha }}
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # aws-actions/configure-aws-credentials v6.3.0
         with:
@@ -51,13 +67,16 @@ jobs:
         run: scripts/ci-run.sh python3 scripts/fips_bump.py --check
 
   release:
-    needs: fips-fresh
+    needs: [due, fips-fresh]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      RELEASE_SHA: ${{ needs.due.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
         with:
+          ref: ${{ needs.due.outputs.sha }}
           fetch-depth: 0
       - name: Tag and publish
         id: tag
@@ -69,7 +88,7 @@ jobs:
           tag="${prefix}.${n}"
           prev="$(git tag -l 'v*' --sort=-v:refname | head -1)"
           {
-            echo "Rules commit \`${GITHUB_SHA}\`. Opengrep $(jq -r .version engine.json)."
+            echo "Rules commit \`${RELEASE_SHA}\`. Opengrep $(jq -r .version engine.json)."
             echo
             echo "Bundles: $(jq -c .bundles rules.lock.json)"
             if [ -n "$prev" ]; then
@@ -90,18 +109,18 @@ jobs:
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/opengrep-${version}-source.tar.gz" \
             "https://github.com/opengrep/opengrep/archive/refs/tags/v${version}.tar.gz"
           tar -czf "$RUNNER_TEMP/licenses.tar.gz" -C dist licenses
-          git tag "$tag" "$GITHUB_SHA"
+          git tag "$tag" "$RELEASE_SHA"
           git push origin "$tag"
           gh release create "$tag" dist/internal.yaml dist/product.yaml dist/SHA256SUMS dist/NOTICE.md \
             "$RUNNER_TEMP/licenses.tar.gz" "$RUNNER_TEMP/opengrep-${version}-source.tar.gz" \
             --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Open pin PRs in every consumer
+      - name: Move the pins in every consumer (one commit on its integration)
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::GH_PAT is not available to this repository; consumers were not bumped. Run scripts/bump_consumers.sh ${{ steps.tag.outputs.tag }} $GITHUB_SHA with a token that can push to them."
+            echo "::warning::GH_PAT is not available to this repository; consumers were not bumped. Run scripts/bump_consumers.sh ${{ steps.tag.outputs.tag }} $RELEASE_SHA with a token that can push to them."
             exit 0
           fi
-          scripts/bump_consumers.sh "${{ steps.tag.outputs.tag }}" "$GITHUB_SHA"
+          scripts/bump_consumers.sh "${{ steps.tag.outputs.tag }}" "$RELEASE_SHA"

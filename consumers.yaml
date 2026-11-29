@@ -1,7 +1,8 @@
-# Repositories that run this one. They call it `@main` and take every release
-# on their next run. On a release, .github/workflows/release.yml still opens a
-# pull request in any of them that pins a commit instead
-# (scripts/bump_consumers.sh); one on `@main` has no pin and is skipped.
+# Repositories that run this one. They call it `@main` and take every change
+# on their next run. On a release (at most one a day), .github/workflows/
+# release.yml moves the pins of any of them that pins a commit instead with
+# ONE commit on the branch named here (scripts/bump_consumers.sh); one on
+# `@main` has no pin and is skipped.
 consumers:
   - {repo: MicroHealthLLC/TueriCore, branch: integration}
   - {repo: MicroHealthLLC/TueriCXO, branch: integration}
