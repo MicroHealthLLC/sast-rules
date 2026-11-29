@@ -152,7 +152,10 @@ jobs:
       - name: Verify the bundle and fetch the engine
         id: engine
         run: |
-          (cd .sast-rules/dist && sha256sum -c --ignore-missing SHA256SUMS) | grep -qx "${BUNDLE}.yaml: OK" \
+          # A here-string, not a pipe into grep -q: grep exits at the first
+          # match and sha256sum dies of SIGPIPE on its next line, which fails
+          # the step wherever run steps get pipefail (Tueri Code's default).
+          grep -qx "${BUNDLE}.yaml: OK" <<<"$(cd .sast-rules/dist && sha256sum -c --ignore-missing SHA256SUMS)" \
             || { echo "::error::dist/${BUNDLE}.yaml does not match dist/SHA256SUMS"; exit 1; }
           case "$(uname -m)" in (x86_64) arch=x86_64;; (aarch64|arm64) arch=aarch64;; (*) echo "::error::unsupported runner $(uname -m)"; exit 1;; esac
           version="$(jq -r .version .sast-rules/engine.json)"
