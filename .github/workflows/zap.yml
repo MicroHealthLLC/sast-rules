@@ -258,6 +258,10 @@ jobs:
         if: steps.has.outputs.run == 'true'
         run: |
           w="$RUNNER_TEMP/zap-work"; mkdir -p "$w" && chmod 777 "$w"
+          # Tueri Code's container engine gives a container on its default
+          # bridge network no route out of the job Pod (DNS times out); the
+          # host network is the Pod's own. GitHub runners keep their default.
+          net=(); [ "${GITHUB_SERVER_URL:-}" = https://github.com ] || net=(--network host)
           case "$SCAN" in
             baseline) script=zap-baseline.py;  args=(-t "$TARGET") ;;
             full)     script=zap-full-scan.py; args=(-t "$TARGET") ;;
@@ -271,7 +275,7 @@ jobs:
           # fail this job (Tueri Core is the system of record); a scan that
           # could not run does.
           set +e
-          docker run --rm -v "$w:/zap/wrk:rw" sast-zap:fips "$script" "${args[@]}" -J zap.json -r zap.html -w zap.md
+          docker run --rm "${net[@]}" -v "$w:/zap/wrk:rw" sast-zap:fips "$script" "${args[@]}" -J zap.json -r zap.html -w zap.md
           rc=$?
           set -e
           cp "$w"/zap.* "$RUNNER_TEMP/out/" 2>/dev/null || true

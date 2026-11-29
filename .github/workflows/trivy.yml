@@ -233,11 +233,15 @@ jobs:
         if: matrix.target.kind == 'image'
         run: |
           mkdir -p "$RUNNER_TEMP/img" && : > "$RUNNER_TEMP/img/env" && chmod 600 "$RUNNER_TEMP/img/env"
+          # Tueri Code's container engine gives a container on its default
+          # bridge network no route out of the job Pod (DNS times out); the
+          # host network is the Pod's own. GitHub runners keep their default.
+          net=(); [ "${GITHUB_SERVER_URL:-}" = https://github.com ] || net=(--network host)
           host="${IMAGE_REF%%/*}"
           case "$host" in
             *.dkr.ecr.*.amazonaws.com)
               region="$(printf '%s' "$host" | sed -E 's/.*\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com/\1/')"
-              pw="$(docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
+              pw="$(docker run --rm "${net[@]}" -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
                      --entrypoint aws sast-trivy:fips ecr get-login-password --region "$region")"
               echo "::add-mask::$pw"
               printf 'TRIVY_USERNAME=AWS\nTRIVY_PASSWORD=%s\n' "$pw" > "$RUNNER_TEMP/img/env" ;;
@@ -251,8 +255,12 @@ jobs:
           SCRATCH: ${{ steps.disk.outputs.scratch }}
         run: |
           out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          # Tueri Code's container engine gives a container on its default
+          # bridge network no route out of the job Pod (DNS times out); the
+          # host network is the Pod's own. GitHub runners keep their default.
+          net=(); [ "${GITHUB_SERVER_URL:-}" = https://github.com ] || net=(--network host)
           envf=(); [ -s "$RUNNER_TEMP/img/env" ] && envf=(--env-file "$RUNNER_TEMP/img/env")
-          run() { docker run --rm -e HOME=/tmp -e TMPDIR=/scratch "${envf[@]}" -v "$PWD/src:/src" \
+          run() { docker run --rm "${net[@]}" -e HOME=/tmp -e TMPDIR=/scratch "${envf[@]}" -v "$PWD/src:/src" \
                     -v "$SCRATCH/tmp:/scratch" \
                     -v "$out:/out" -v "$SCRATCH/cache:/cache" -w /src sast-trivy:fips trivy "$@"; }
           # The vulnerability databases, fetched once before any scan. Trivy's
