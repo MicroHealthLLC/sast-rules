@@ -237,14 +237,24 @@ with its reason, and a rule it narrows carries `refined`, with its reason.
    pushed with this repository's write deploy key, `PROMOTE_DEPLOY_KEY`). Nothing reaches `main` from a red run, and nothing
    but a validated `integration` commit reaches it at all
    ([`AI_RULES.md`](AI_RULES.md) §1).
-3. `release.yml` tags `vYYYY.M.N` and publishes the bundles, `SHA256SUMS`
-   and `NOTICE.md`. Every push to `main` that changes what a scan runs is a
-   release, so `main` is always the newest one.
+3. `release.yml` runs once a day (14:00 UTC, or by hand) and tags `main`
+   `vYYYY.M.N`, publishing the bundles, `SHA256SUMS` and `NOTICE.md`, when
+   `main` changed what a scan runs (a bundle, `engine.json`,
+   `fips-images.json`, the scan workflows, `scripts/`, `local/`) since the
+   newest tag (`scripts/release_due.sh`); otherwise it tags nothing. So there
+   is at most one release a day however often `main` is promoted (owner's
+   order, 2026-11-29).
 4. Every MicroHealth repository calls the scan `@main`, so its next run uses
-   the new release with nothing to merge: the review is step 2, here. A
-   repository that still pins a commit gets a pull request moving the pin
-   (`scripts/bump_consumers.sh`, [`consumers.yaml`](consumers.yaml)); one on
-   `@main` has no pin and is skipped.
+   every change on `main` with nothing to merge: the review is step 2, here.
+   A repository that pins a commit instead ([`consumers.yaml`](consumers.yaml);
+   today only TueriCore's `code-scanner/Dockerfile`) gets the release's pin
+   move as ONE commit pushed straight to its integration branch with `GH_PAT`
+   (`scripts/bump_consumers.sh`; no side branch, no pull request), retried if
+   another push wins the race. Only if that branch's protection refuses the
+   push does it fall back to one rolling pull request from the fixed branch
+   `deps/sast-rules`, force-updated by each release. Older
+   `deps/sast-rules-v*` pull requests are closed and their branches deleted.
+   One on `@main` has no pin and is skipped.
 
    Other MicroHealth repositories get the same promotion from the reusable
    `.github/workflows/promote-main.yml`: their caller names the workflows that

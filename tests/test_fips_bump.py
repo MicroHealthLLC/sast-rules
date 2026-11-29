@@ -348,9 +348,9 @@ class FreshnessGateTests(unittest.TestCase):
 
     def test_release_checks_the_pins_before_tagging(self) -> None:
         rel = load("release.yml")
-        self.assertEqual(rel["jobs"]["release"]["needs"], "fips-fresh")
+        self.assertEqual(rel["jobs"]["release"]["needs"], ["due", "fips-fresh"])
         self.assertIn("scripts/fips_bump.py --check", json.dumps(rel["jobs"]["fips-fresh"]))
-        self.assertIn("fips-images.json", rel["on"]["push"]["paths"])
+        self.assertIn("fips-images.json", (ROOT / "scripts" / "release_due.sh").read_text())
 
 
 class MainGuardTests(unittest.TestCase):
