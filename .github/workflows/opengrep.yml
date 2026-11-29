@@ -271,8 +271,10 @@ jobs:
         id: publication_status
         if: always()
         env:
-          SCAN_OUTCOME: ${{ steps.scan.outcome }}
-          SARIF_UPLOAD_OUTCOME: ${{ steps.sarif_publication.outcome }}
+          # A skipped step's outcome is "skipped" on GitHub but empty on Tueri
+          # Code, where the upload is always skipped (github.com only).
+          SCAN_OUTCOME: ${{ steps.scan.outcome || 'skipped' }}
+          SARIF_UPLOAD_OUTCOME: ${{ steps.sarif_publication.outcome || 'skipped' }}
         run: |
           docker run --rm --network none \
             -v "$PWD/.sast-rules:/r:ro" -v "$RUNNER_TEMP:$RUNNER_TEMP" -w "$RUNNER_TEMP/out" \

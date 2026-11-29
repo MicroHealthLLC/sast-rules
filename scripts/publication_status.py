@@ -71,8 +71,8 @@ def summary_for_status(status: dict[str, str], run_url: str) -> str:
 
 def main() -> None:
     status = status_from_outcomes(
-        os.environ["SCAN_OUTCOME"],
-        os.environ["SARIF_UPLOAD_OUTCOME"],
+        os.environ.get("SCAN_OUTCOME") or "skipped",
+        os.environ.get("SARIF_UPLOAD_OUTCOME") or "skipped",
     )
     status.update(
         {
