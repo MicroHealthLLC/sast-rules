@@ -52,9 +52,13 @@ on:
         description: "Runner label for the Trivy jobs (a larger runner for very large images)"
         type: string
         default: ubuntu-latest
+      aws_role:
+        description: "OIDC role ARN that pulls the FIPS images from ECR (not a secret). Takes precedence over the AWS_ROLE secret; one of the two is needed"
+        type: string
+        default: ""
     secrets:
       AWS_ROLE:
-        required: true
+        required: false
     outputs:
       targets:
         description: "Every target planned (JSON list of {kind, ref}); the combined report marks one that left no report as failed"
@@ -152,7 +156,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # aws-actions/configure-aws-credentials v6.3.0
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE }}
+          role-to-assume: ${{ inputs.aws_role || secrets.AWS_ROLE }}
           role-session-name: GitHubActionsTrivy
           aws-region: ${{ env.AWS_REGION }}
 
