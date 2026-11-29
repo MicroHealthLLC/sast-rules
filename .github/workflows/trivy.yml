@@ -307,7 +307,10 @@ jobs:
           ls -la "$out"
 
       - name: Upload SARIF to GitHub code scanning
-        if: always() && steps.scan.outcome == 'success'
+        # GitHub code scanning exists only on github.com. On Tueri Code the
+        # upload answers "Not found" and codeql-action's post step then fails
+        # the job despite continue-on-error; Tueri Core scans Code natively.
+        if: always() && steps.scan.outcome == 'success' && github.server_url == 'https://github.com'
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # github/codeql-action/upload-sarif v4
         with:
