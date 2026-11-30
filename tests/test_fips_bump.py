@@ -341,9 +341,9 @@ class FreshnessGateTests(unittest.TestCase):
         self.assertIn("gh workflow run fips-base-images.yml", heal["run"])
         self.assertIn("--ref integration", heal["run"])
         self.assertEqual(job["permissions"].get("actions"), "write")
-        # Everything else waits for it: changes gates build, self-scan and promote-main.
+        # Everything else waits for it: changes gates build and promote-main.
         self.assertIn("fips-fresh", ci["jobs"]["changes"]["needs"])
-        for name in ("build", "self-scan", "promote-main"):
+        for name in ("build", "promote-main"):
             self.assertIn("changes", ci["jobs"][name]["needs"], name)
 
     def test_release_checks_the_pins_before_tagging(self) -> None:

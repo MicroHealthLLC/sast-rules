@@ -5,7 +5,7 @@
 #
 #   scripts/promote_main.sh <validated-sha> [remote]
 #
-# ci.yml's promote-main job calls it ONLY after build and self-scan passed on
+# ci.yml's promote-main job calls it ONLY after build passed on
 # that commit (owner's decision 2026-10-18). It refuses a commit that is not
 # on integration, does nothing when main already has it or its content, and
 # pushes nothing to main unless the merge's tree is exactly the validated tree.

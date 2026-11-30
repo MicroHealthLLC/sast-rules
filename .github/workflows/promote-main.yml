@@ -17,10 +17,6 @@
 # promoted — an older fully green commit may be.
 #
 # WHAT STOPS IT:
-#   - any OPEN code-scanning alert on integration (all severities: owner's
-#     "fix it including security findings"); a repository without GitHub code
-#     scanning is told so and relies on its own security workflow, which must
-#     then be in `required-workflows`;
 #   - main having changes integration lacks (a release workflow's GitOps bump
 #     committed straight to main): promote_main.sh does not promote then. If
 #     main merges cleanly into integration, it pushes that back-merge to
@@ -36,7 +32,7 @@
 #
 #   on:
 #     workflow_run:
-#       workflows: [Tests, Security scan]          # the same names as below
+#       workflows: [Tests]                         # the same names as below
 #       types: [completed]
 #       branches: [integration]
 #     schedule: [{cron: "23 * * * *"}]             # catches a missed event
@@ -45,16 +41,17 @@
 #   jobs:
 #     promote:
 #       uses: MicroHealthLLC/sast-rules/.github/workflows/promote-main.yml@main
-#       permissions: {contents: read, actions: read, checks: read, security-events: read, id-token: write}
+#       permissions: {contents: read, actions: read, checks: read, id-token: write}
 #       with:
 #         required-workflows: |
 #           Tests
-#           Security scan
 #       secrets:
 #         PROMOTE_DEPLOY_KEY: ${{ secrets.PROMOTE_DEPLOY_KEY }}
 #
-# Called @main on purpose, like security-scan.yml: main IS sast-rules' release
-# branch.
+# No security scan gates promotion (owner 2026-11-30: Tueri Core scans every
+# repository; CI runs no scanners).
+#
+# Called @main on purpose: main IS sast-rules' release branch.
 # ==============================================================================
 
 name: Promote integration to main
@@ -95,7 +92,6 @@ jobs:
       contents: read
       actions: read
       checks: read
-      security-events: read
       id-token: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -171,26 +167,6 @@ jobs:
           else
             echo "sha=$pick" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: No open code-scanning alerts on integration
-        if: steps.pick.outputs.sha != ''
-        run: |
-          set -uo pipefail
-          out="$(gh api "repos/$REPO/code-scanning/alerts?state=open&ref=refs/heads/$INTEGRATION&per_page=100" 2>&1)"; rc=$?
-          if [ $rc -ne 0 ]; then
-            if grep -q -E 'not enabled|must be enabled|no analysis found' <<<"$out"; then
-              echo "::notice::GitHub code scanning is not enabled here; the repository's own security workflow (a required workflow) is the gate."
-              exit 0
-            fi
-            echo "::error::Could not read code-scanning alerts: $out"; exit 1
-          fi
-          n="$(jq length <<<"$out")"
-          if [ "$n" -gt 0 ]; then
-            echo "::error::$n open code-scanning alert(s) on $INTEGRATION; fix them before main moves:"
-            jq -r '.[] | "  #\(.number) \(.rule.id) \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line)"' <<<"$out" | head -20
-            exit 1
-          fi
-          echo "0 open code-scanning alerts on $INTEGRATION"
 
       - name: Checkout the repository (deploy key)
         if: steps.pick.outputs.sha != ''
