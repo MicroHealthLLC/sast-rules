@@ -1,8 +1,8 @@
 name: CI
 # Every change: the bundles and the lock must be what the sources build, every
 # rule in both bundles must load in the pinned Opengrep, MicroHealth's own
-# rules must pass their tests, and the shared workflow must scan this
-# repository end to end (no S3 upload). Before any of it, the FIPS image pins
+# rules must pass their tests. No security scan runs in CI (owner 2026-11-30:
+# Tueri Core scans every repository). Before any of it, the FIPS image pins
 # must be the newest (fips-fresh) and main may receive integration only
 # (main-from-integration). A push to integration on which all of that passes
 # is promoted to main (promote-main; owner's decision 2026-10-18).
@@ -166,34 +166,19 @@ jobs:
             -v "$RUNNER_TEMP:/t" -v "$PWD:/repo" -w /repo --entrypoint python3 sast-tools:fips \
             tests/refine/run.py
 
-  self-scan:
-    name: Security scan, end to end
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
-    permissions: {contents: read, actions: read, security-events: write, id-token: write}
-    uses: ./.github/workflows/security-scan.yml
-    with:
-      aws_region: ${{ vars.AWS_REGION_EAST_1 }}
-      bundle: product
-      # No deployment to attack: ZAP is recorded as not run, which is the
-      # case the combined report must show honestly.
-      zap_target: ""
-    secrets: inherit
-
   # Integration only, and only when every job above passed. Pushes with this
   # repository's write deploy key (PROMOTE_DEPLOY_KEY): the only actor besides
   # admins that the main and integration rulesets let past their required
   # review, and a push that starts the release. Fork runs never receive it.
   promote-main:
     name: Promote integration to main
-    needs: [changes, build, self-scan]
+    needs: [changes, build]
     if: >-
       ${{ !cancelled()
           && github.ref == 'refs/heads/integration'
           && github.event_name != 'pull_request'
           && needs.changes.outputs.run == 'true'
-          && needs.build.result == 'success'
-          && needs.self-scan.result == 'success' }}
+          && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -217,7 +202,7 @@ jobs:
           ssh-key: ${{ secrets.PROMOTE_DEPLOY_KEY }}
       - name: Merge into main and push
         env:
-          PROMOTE_NOTE: "Build check, rule tests and the end-to-end scan passed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          PROMOTE_NOTE: "Build check and rule tests passed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"

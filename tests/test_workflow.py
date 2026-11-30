@@ -213,14 +213,14 @@ esac
 
     def test_main_is_promoted_only_from_a_green_integration_run(self) -> None:
         # Owner's decision 2026-10-18: a push to integration on which the build
-        # check, the rule tests and the end-to-end scan all pass is merged into
-        # main; nothing else is.
+        # check and the rule tests pass is merged into main; nothing else is.
+        # (No CI security scan since 2026-11-30: Tueri Core scans.)
         ci = load("ci.yml")
         self.assertIn("integration", ci["on"]["push"]["branches"])
         job = ci["jobs"]["promote-main"]
-        self.assertEqual(set(job["needs"]), {"changes", "build", "self-scan"})
+        self.assertEqual(set(job["needs"]), {"changes", "build"})
         for clause in ("github.ref == 'refs/heads/integration'", "github.event_name != 'pull_request'",
-                       "needs.build.result == 'success'", "needs.self-scan.result == 'success'"):
+                       "needs.build.result == 'success'"):
             self.assertIn(clause, job["if"])
         self.assertNotIn("always()", job["if"])
         # Pushed with this repository's deploy key, never a personal token.
