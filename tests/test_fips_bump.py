@@ -140,6 +140,25 @@ class BumpScriptTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("0 stale pin(s), 2 pin(s) to rewrite", res.stdout)
 
+    def test_a_pin_behind_an_image_younger_than_the_grace_window_is_not_stale(self) -> None:
+        # FIPS_FRESH_GRACE_HOURS (24): fips-container publishes several dev images an hour
+        # while it is being fixed; only an image that has existed for 24h fails --check.
+        from datetime import datetime, timedelta, timezone
+        ago = lambda hours: (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()  # noqa: E731
+        answer = lambda hours: {"fips-python": {"tag": DEV, "digest": NEW, "pushed": ago(hours)},  # noqa: E731
+                                "fips-go": f"{DEV}@{NEW}"}
+        work, table = self.repo(answer(1))
+        res = self.bump(work, table, "--check")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("0 stale pin(s)", res.stdout)
+        self.assertIn("1 pin(s) behind an image younger than 24h", res.stdout)
+        table.write_text(json.dumps(answer(25)))
+        self.assertEqual(self.bump(work, table, "--check").returncode, 1)
+        # The bump still moves it.
+        table.write_text(json.dumps(answer(1)))
+        self.assertEqual(self.bump(work, table).returncode, 0)
+        self.assertEqual(json.loads((work / "fips-images.json").read_text())["python"], f"{REG}/fips-python:{DEV}@{NEW}")
+
     def test_nothing_resolvable_is_an_error(self) -> None:
         work, table = self.repo({})
         self.assertEqual(self.bump(work, table).returncode, 1)
@@ -182,7 +201,8 @@ class DevChannelTests(unittest.TestCase):
              "imagePushedAt": "2026-11-27T15:00:00+00:00"},
             {"imageTags": ["dev-latest", "latest"], "imageDigest": OTHER, "imagePushedAt": "2026-11-28T00:00:00+00:00"},
         ])
-        self.assertEqual(newest, ("dev-202611260900-bbbbbbbb", NEW))
+        self.assertEqual(newest[:2], ("dev-202611260900-bbbbbbbb", NEW))
+        self.assertEqual(newest[2].isoformat(), "2026-11-27T15:00:00+00:00")
         self.assertIsNone(fips_bump.newest_dev_image(
             [{"imageTags": ["dev-latest"], "imageDigest": OTHER, "imagePushedAt": "2026-11-28T00:00:00+00:00"}]))
         self.assertIsNone(fips_bump.newest_dev_image([]))

@@ -31,7 +31,11 @@ a pin on the dev channel (`dev-latest` or a dev-channel tag):
 Any other tag is unique and is resolved as itself with batch-get-image.
 "Fresh" means the pinned DIGEST equals that answer: a `dev-latest@sha256:D`
 pin whose D is the newest image is fresh (the pull is by digest); the next
-bump renames it to `<dev tag>@sha256:D`. The CI role may describe fips-* images
+bump renames it to `<dev tag>@sha256:D`. A pin behind an image pushed less
+than FIPS_FRESH_GRACE_HOURS (default 24) ago is not stale yet: fips-container
+publishes several dev images an hour while it is being fixed, and failing every
+release until the next bump merged blocked publishing (2026-11-30). The bump
+still rewrites it. The CI role may describe fips-* images
 only (dsc-aws-applications stacks/ecr/ci-image-discovery.tf).
 
     scripts/fips_bump.py                       rewrite stale (and renamed) pins
@@ -39,6 +43,7 @@ only (dsc-aws-applications stacks/ecr/ci-image-discovery.tf).
     scripts/fips_bump.py --from-file d.json    answers instead of ECR (offline):
         {"fips-go": "dev-202611271200-0123abcd@sha256:..."}   the dev channel's newest image
         {"fips-go:<tag>": "sha256:..."}                          one tag's digest
+        {"fips-go": {"tag": "dev-...", "digest": "sha256:...", "pushed": "<ISO time>"}}
     scripts/fips_bump.py --summary out.md      a markdown table of the changes
 
 Without --check, a tag that cannot be resolved keeps its pin and is reported
@@ -54,7 +59,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,6 +78,8 @@ MEDIA = [
     "application/vnd.oci.image.manifest.v1+json",
     "application/vnd.docker.distribution.manifest.v2+json",
 ]
+# Hours a newer FIPS image may exist before a pin behind it counts as stale (--check).
+GRACE_HOURS = float(os.environ.get("FIPS_FRESH_GRACE_HOURS", "24"))
 PENDING = ("the FIPS bump is pending — wait for fips-base-images.yml to merge "
            "(or dispatch it), then promote integration again.")
 
@@ -88,13 +95,21 @@ def follows_dev_channel(tag: str) -> bool:
     return tag == "dev-latest" or bool(DEV_TAG.match(tag))
 
 
-def newest_dev_image(details: list[dict]) -> tuple[str, str] | None:
-    """(tag, digest) of the image with a DEV_TAG tag and the greatest imagePushedAt."""
+def pushed_time(value: object) -> datetime:
+    """imagePushedAt (ISO text, or epoch seconds from CLI v1) as an aware datetime."""
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, timezone.utc)
+    when = datetime.fromisoformat(str(value))
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def newest_dev_image(details: list[dict]) -> tuple[str, str, datetime] | None:
+    """(tag, digest, pushed) of the image with a DEV_TAG tag and the greatest imagePushedAt."""
     best: tuple[datetime, str, str] | None = None
     for image in details or []:
         digest = image.get("imageDigest") or ""
         try:
-            pushed = datetime.fromisoformat(str(image.get("imagePushedAt")))
+            pushed = pushed_time(image.get("imagePushedAt"))
         except ValueError:
             continue
         if not DIGEST.fullmatch(digest):
@@ -102,7 +117,7 @@ def newest_dev_image(details: list[dict]) -> tuple[str, str] | None:
         for tag in image.get("imageTags") or []:
             if DEV_TAG.match(tag) and (best is None or (pushed, tag) > (best[0], best[1])):
                 best = (pushed, tag, digest)
-    return (best[1], best[2]) if best else None
+    return (best[1], best[2], best[0]) if best else None
 
 
 def aws_ecr(*args: str) -> str:
@@ -131,13 +146,19 @@ def ecr_images(image: str) -> list[dict]:
     )) or []
 
 
-def resolver(from_file: str | None, fell_back: list[str]):
-    """resolve(image, tag) -> (tag, digest): the pin the image should carry now."""
+def resolver(from_file: str | None, fell_back: list[str], pushed: dict[str, datetime]):
+    """resolve(image, tag) -> (tag, digest): the pin the image should carry now.
+
+    `pushed` receives each dev-channel answer's push time, for the grace window."""
     if from_file:
         table = json.loads(Path(from_file).read_text(encoding="utf-8"))
 
         def offline(image: str, tag: str) -> tuple[str, str | None]:
             answer = table.get(image)
+            if follows_dev_channel(tag) and isinstance(answer, dict):
+                if answer.get("pushed") is not None:
+                    pushed[image] = pushed_time(answer["pushed"])
+                return answer.get("tag", tag), answer.get("digest")
             if follows_dev_channel(tag) and isinstance(answer, str) and "@" in answer:
                 dev_tag, digest = answer.split("@", 1)
                 return dev_tag, digest
@@ -152,7 +173,8 @@ def resolver(from_file: str | None, fell_back: list[str]):
         if image not in channel:
             newest = newest_dev_image(ecr_images(image))
             if newest:
-                channel[image] = newest
+                channel[image] = newest[:2]
+                pushed[image] = newest[2]
             else:
                 # FALLBACK: remove once fips-container stops pushing dev-latest.
                 print(f"fips_bump: {image} has no dev-<YYYYMMDDHHMM>-<sha8> tag in ECR yet; falling back to dev-latest")
@@ -171,7 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     root = Path(args.root)
     fell_back: list[str] = []
-    resolve = resolver(args.from_file, fell_back)
+    pushed: dict[str, datetime] = {}
+    resolve = resolver(args.from_file, fell_back, pushed)
 
     texts: dict[str, str] = {}
     seen: dict[str, set[str]] = {}  # "fips-go:dev-latest" -> digests pinned now
@@ -207,7 +230,13 @@ def main(argv: list[str] | None = None) -> int:
     # the digest moved; a pin only renamed (dev-latest -> its dev tag) is fresh.
     changes = [(key, old, *latest[key]) for key in sorted(seen) if key in latest
                for old in sorted(seen[key]) if (key.split(":", 1)[1], old) != latest[key]]
-    stale = [c for c in changes if c[1] != c[3]]
+    # A newer image pushed less than GRACE_HOURS ago is not stale yet (the bump still
+    # rewrites the pin); one without a known push time is stale as soon as it moved.
+    now = datetime.now(timezone.utc)
+    moved = [c for c in changes if c[1] != c[3]]
+    recent = [c for c in moved if c[0].split(":", 1)[0] in pushed
+              and now - pushed[c[0].split(":", 1)[0]] < timedelta(hours=GRACE_HOURS)]
+    stale = [c for c in moved if c not in recent]
 
     touched: list[str] = []
     if not args.check:
@@ -233,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.summary).write_text((table + "\n" if changes else "") + (missing + "\n" if missing else "")
                                       + (fallback + "\n" if fallback else ""), encoding="utf-8")
     print(f"fips_bump: {len(seen)} image tag(s), {len(stale)} stale pin(s), {len(changes)} pin(s) to rewrite, "
+          f"{len(recent)} pin(s) behind an image younger than {GRACE_HOURS:g}h, "
           f"{len(touched)} file(s) rewritten" + (f": {', '.join(touched)}" if touched else ""))
     if changes:
         print(table)
