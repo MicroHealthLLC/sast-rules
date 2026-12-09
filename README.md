@@ -146,7 +146,15 @@ A suppression without a reason is a lie a security tool tells itself.
 |---|---|---|---|---|
 | [GitLab sast-rules](https://gitlab.com/gitlab-org/security-products/sast-rules) | `upstream/gitlab/` | per file: MIT, Apache-2.0 (gosec), GPL-2.0 (flawfinder), LGPL, LGPL + Commons Clause | by license | daily check for a new release → pull request |
 | [opengrep-rules](https://github.com/opengrep/opengrep-rules) (archived 2025-11-28) | `upstream/opengrep/` | LGPL-2.1 + Commons Clause | internal | frozen |
+| [Tueri Threat Signatures](https://github.com/MicroHealthLLC/threat-signatures) | `upstream/tueri/` | MIT | internal, product | daily check of its `main` → pull request |
 | MicroHealth | `rules/microhealth/` | MIT | internal, product | written here |
+
+**Tueri Threat Signatures** are Opengrep rules Tueri Core drafts from threat
+reports (CISA advisories, security news, threat intelligence). Each passed the
+product's own checks, a second AI review and a person's thumbs up (or the AI
+policy's confidence), then that repository's own checks before it merged them;
+here they go through the same pull request, tests and promotion as every other
+upstream change. Ids are `mh.tueri.<id>`.
 
 Only **security** rules are published: a rule whose `metadata.category` is
 anything else (style, correctness, portability, performance, …) stays listed
@@ -362,6 +370,7 @@ short version:
 |---|---|---|---|---|
 | This repository's own files (`scripts/`, `tests/`, `rules/microhealth/`, `.github/`, root config and docs) | **MIT**, MicroHealth, LLC ([`LICENSE`](LICENSE)) | yes | yes | Keep the copyright and license notice: [`LICENSE`](LICENSE), shipped as `dist/licenses/MIT.txt` |
 | GitLab rules headed MIT | MIT, GitLab Inc. | yes | yes | Keep GitLab's notice: [`NOTICE.md`](NOTICE.md) and `dist/licenses/upstream-gitlab-LICENSE.txt` ship with every bundle |
+| Tueri Threat Signatures' SAST rules | MIT, MicroHealth, LLC | yes | yes | Keep the notice: [`NOTICE.md`](NOTICE.md) and `dist/licenses/upstream-tueri-LICENSE.txt` ship with every bundle |
 | GitLab's Go rules (from gosec) | Apache-2.0 | yes | yes | Ship the license text (`dist/licenses/Apache-2.0.txt`) and state the changes (every bundle's header and `NOTICE.md`) |
 | GitLab's C rules (from flawfinder) | GPL-2.0 | yes | **no** | Ship the license text and the complete source (this repository); kept out of the product bundle |
 | GitLab `rules/lgpl/` | LGPL-3.0 | yes | **no** | Ship the license texts, state the changes, keep the source available (this repository) |

@@ -8,7 +8,10 @@ of what changed for the pull request.
     python3 scripts/sync_upstream.py opengrep --ref main    # one-time import
 
 A source marked `track: frozen` is refused unless --ref is given: it is not
-expected to change (opengrep-rules was archived on 2025-11-28).
+expected to change (opengrep-rules was archived on 2025-11-28). A source
+marked `track: branch` follows its `ref` branch: the newest commit on it.
+
+    python3 scripts/sync_upstream.py tueri                  # threat-signatures' main
 
 Only rule documents (YAML with a top-level `rules:` list) and LICENSE files are
 copied. Upstream files are never edited here or by hand; turn a rule off or
@@ -76,10 +79,19 @@ def main() -> int:
         raise SystemExit(f"{args.source!r} is not an upstream source in sources.yaml")
     if src.get("track") == "frozen" and not args.ref:
         raise SystemExit(f"{args.source} is frozen; pass --ref to re-import it deliberately")
-    ref = args.ref or newest_tag(src["url"])
-    if ref == src.get("ref") and not args.ref:
-        print(f"{args.source} is already at {ref}.")
-        return 0
+    if src.get("track") == "branch":
+        ref = args.ref or src["ref"]
+        head = git("ls-remote", "--heads", src["url"], ref).split()
+        if not head:
+            raise SystemExit(f"{src['url']} has no branch {ref}")
+        if head[0] == src.get("commit") and not args.ref:
+            print(f"{args.source} is already at {ref} {head[0]}.")
+            return 0
+    else:
+        ref = args.ref or newest_tag(src["url"])
+        if ref == src.get("ref") and not args.ref:
+            print(f"{args.source} is already at {ref}.")
+            return 0
 
     before = json.loads(build.LOCK.read_text()) if build.LOCK.exists() else {"rules": {}}
     dest = ROOT / src["path"]
