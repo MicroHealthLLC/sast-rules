@@ -1,5 +1,5 @@
 # sast-rules bundle `internal` — built by scripts/build.py; do not edit.
-# 2138 rules. Sources: gitlab@83144bd2ec7d, opengrep@f1d2b562b414, tueri@2368c18b7ad0, microhealth@local
+# 2138 rules. Sources: gitlab@83144bd2ec7d, opengrep@f1d2b562b414, tueri@d2f41b0a1008, microhealth@local
 # Licenses of the rules in this bundle: Apache-2.0, GPL-2.0, LGPL-2.1, LGPL-2.1-only+Commons-Clause, LGPL-3.0, MIT.
 # Each rule's own license is its metadata.mh_license.
 # MODIFIED from the upstream rules (MicroHealth, LLC): each rule's id is
