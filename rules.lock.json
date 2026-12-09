@@ -14,7 +14,7 @@
   "tueri": {
    "url": "https://github.com/MicroHealthLLC/threat-signatures.git",
    "ref": "main",
-   "commit": "2368c18b7ad045ccfb472c3a95ffc010426d24d7"
+   "commit": "d2f41b0a1008fc0a4ba5f6298e2fa8ff322e469b"
   },
   "microhealth": {}
  },
