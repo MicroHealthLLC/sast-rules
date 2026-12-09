@@ -35,6 +35,20 @@ sources:
     categories: [security]
     license: LGPL-2.1-only+Commons-Clause
     qualify_by_path: true
+  tueri:
+    # Tueri Threat Signatures (MicroHealthLLC/threat-signatures): Opengrep
+    # rules Tueri Core drafted from threat reports, checked by the product, a
+    # second AI review and a person's (or the AI policy's) confirmation, then
+    # checked again by that repository before it merged them. MIT, one file
+    # per contribution under dist/product/sast/. It tracks the branch `main`
+    # (no tags): scripts/sync_upstream.py takes its newest commit.
+    url: https://github.com/MicroHealthLLC/threat-signatures.git
+    ref: main
+    commit: 2368c18b7ad045ccfb472c3a95ffc010426d24d7
+    track: branch
+    path: upstream/tueri
+    license: MIT
+    include: [dist/product/sast]
   microhealth:
     # Rules MicroHealth writes, MIT like the rest of this repository, and our
     # modified copies of upstream rules, which keep the upstream license (an

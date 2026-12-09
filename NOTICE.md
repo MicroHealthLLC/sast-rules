@@ -73,6 +73,13 @@ derives entirely or substantially from it. MicroHealth runs these rules on
 its own code and publishes them here free of charge; neither is a sale. They
 are never placed in the product bundle.
 
+## Tueri Threat Signatures
+
+https://github.com/MicroHealthLLC/threat-signatures: Opengrep rules made by
+Tueri Core and confirmed before they were shared, vendored unmodified under
+`upstream/tueri/` at the commit `sources.yaml` pins. Copyright (c) MicroHealth,
+LLC; MIT. Full text: `licenses/upstream-tueri-LICENSE.txt`.
+
 ## MicroHealth rules
 
 `rules/microhealth/`: Copyright (c) 2026 MicroHealth, LLC. MIT; see
